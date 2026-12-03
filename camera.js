@@ -1,8 +1,6 @@
-
 "use strict";
 
 (() => {
-
     // =========================
     // カメラ・AIの設定
     // =========================
@@ -10,14 +8,23 @@
     let cameraStream = null;
     let isCameraStarting = false;
 
+    // 既存の物体検出モデル
     let detectionModel = null;
+
+    // 植物分類モデル
+    let plantModelReady = false;
+    let latestPlantResult = null;
+
     let isDetecting = false;
     let isDetectionRunning = false;
-
     let detectionFrameId = null;
+
     let lastDetectionTime = 0;
+    let lastPlantClassificationTime = 0;
+    let cameraSessionId = 0;
 
     const DETECTION_INTERVAL = 300;
+    const PLANT_CLASSIFICATION_INTERVAL = 1800;
     const MINIMUM_CONFIDENCE = 0.45;
 
     // =========================
@@ -119,30 +126,14 @@
     // =========================
 
     function initializeCamera() {
-
-        cameraOpenButton =
-            document.getElementById("cameraOpenButton");
-
-        cameraCloseButton =
-            document.getElementById("cameraCloseButton");
-
-        cameraScreen =
-            document.getElementById("cameraScreen");
-
-        cameraVideo =
-            document.getElementById("cameraVideo");
-
-        cameraOverlay =
-            document.getElementById("cameraOverlay");
-
-        cameraGuide =
-            document.getElementById("cameraGuide");
-
-        cameraInfo =
-            document.getElementById("cameraInfo");
-
-        cameraStatus =
-            document.getElementById("cameraStatus");
+        cameraOpenButton = document.getElementById("cameraOpenButton");
+        cameraCloseButton = document.getElementById("cameraCloseButton");
+        cameraScreen = document.getElementById("cameraScreen");
+        cameraVideo = document.getElementById("cameraVideo");
+        cameraOverlay = document.getElementById("cameraOverlay");
+        cameraGuide = document.getElementById("cameraGuide");
+        cameraInfo = document.getElementById("cameraInfo");
+        cameraStatus = document.getElementById("cameraStatus");
 
         recognizedTreeName =
             document.getElementById("recognizedTreeName");
@@ -163,28 +154,13 @@
         ];
 
         if (requiredElements.some(element => !element)) {
-
-            console.error(
-                "カメラ機能に必要なHTML要素が見つかりません。"
-            );
-
+            console.error("カメラ機能に必要なHTML要素が見つかりません。");
             return;
         }
 
-        cameraOpenButton.addEventListener(
-            "click",
-            openCamera
-        );
-
-        cameraCloseButton.addEventListener(
-            "click",
-            closeCamera
-        );
-
-        window.addEventListener(
-            "pagehide",
-            stopCamera
-        );
+        cameraOpenButton.addEventListener("click", openCamera);
+        cameraCloseButton.addEventListener("click", closeCamera);
+        window.addEventListener("pagehide", stopCamera);
 
         cameraScreen.hidden = true;
 
@@ -192,62 +168,78 @@
     }
 
     // =========================
-    // AIライブラリの読み込み
+    // 外部スクリプトの読み込み
     // =========================
 
     function loadScript(url) {
-
         return new Promise((resolve, reject) => {
+            const existingScript = Array.from(document.scripts)
+                .find(script => script.src === url);
+
+            if (existingScript) {
+                if (existingScript.dataset.loaded === "true") {
+                    resolve();
+                    return;
+                }
+
+                existingScript.addEventListener(
+                    "load",
+                    resolve,
+                    { once: true }
+                );
+
+                existingScript.addEventListener(
+                    "error",
+                    () => reject(
+                        new Error("AIライブラリの読み込みに失敗しました。")
+                    ),
+                    { once: true }
+                );
+
+                return;
+            }
 
             const script = document.createElement("script");
-
             script.src = url;
             script.async = true;
 
-            script.onload = resolve;
+            script.onload = () => {
+                script.dataset.loaded = "true";
+                resolve();
+            };
 
             script.onerror = () => {
                 reject(
-                    new Error("AIライブラリの読み込みに失敗しました。")
+                    new Error(`スクリプトの読み込みに失敗しました: ${url}`)
                 );
             };
 
             document.head.appendChild(script);
-
         });
     }
 
-    async function loadDetectionModel() {
+    // =========================
+    // 既存の物体検出モデル
+    // =========================
 
+    async function loadDetectionModel() {
         if (detectionModel) {
             return detectionModel;
         }
 
-        updateCameraStatus(
-            "AIライブラリを読み込んでいます..."
-        );
+        updateCameraStatus("物体認識AIを読み込んでいます...");
 
-        // TensorFlow.js
         if (!window.tf) {
-
             await loadScript(
                 "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"
             );
-
         }
 
-        // COCO-SSD
         if (!window.cocoSsd) {
-
             await loadScript(
                 "https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"
             );
-
         }
-
-        updateCameraStatus(
-            "AIモデルを読み込んでいます..."
-        );
 
         await window.tf.ready();
 
@@ -255,15 +247,42 @@
             base: "lite_mobilenet_v2"
         });
 
-        updateCameraStatus(
-            "AI物体認識の準備が完了しました"
-        );
-
-        console.log(
-            "AI物体認識モデルの読み込みに成功しました。"
-        );
+        console.log("既存の物体検出モデルを読み込みました。");
 
         return detectionModel;
+    }
+
+    // =========================
+    // 植物分類モデル
+    // =========================
+
+    async function loadPlantDetectionModel() {
+        if (plantModelReady) {
+            return true;
+        }
+
+        updateCameraStatus("植物認識AIを読み込んでいます...");
+
+        const plantDetectorUrl = new URL(
+            "./plant-detector.js",
+            document.baseURI
+        ).href;
+
+        if (!window.PlantDetector) {
+            await loadScript(plantDetectorUrl);
+        }
+
+        if (!window.PlantDetector) {
+            throw new Error("plant-detector.js が読み込まれていません。");
+        }
+
+        await window.PlantDetector.load();
+
+        plantModelReady = true;
+
+        console.log("植物分類モデルを読み込みました。");
+
+        return true;
     }
 
     // =========================
@@ -271,17 +290,14 @@
     // =========================
 
     async function openCamera() {
-
         if (isCameraStarting || cameraStream) {
             return;
         }
 
         if (!navigator.mediaDevices?.getUserMedia) {
-
             showCameraError(
                 "このブラウザではカメラを利用できません。HTTPS接続で開いているか確認してください。"
             );
-
             return;
         }
 
@@ -291,41 +307,29 @@
         cameraScreen.hidden = false;
         cameraInfo.hidden = false;
 
-        cameraGuide.textContent =
-            "カメラを起動しています...";
-
-        recognizedTreeName.textContent =
-            "物体を認識しています...";
+        cameraGuide.textContent = "カメラを起動しています...";
+        recognizedTreeName.textContent = "AIを準備しています...";
 
         recognizedTreeDescription.textContent =
-            "カメラに物体を映してください。";
+            "物体認識と植物分類のモデルを読み込んでいます。初回は時間がかかる場合があります。";
 
-        updateCameraStatus(
-            "カメラを起動しています..."
-        );
+        updateCameraStatus("カメラを起動しています...");
 
         try {
-
-            // カメラの取得
             cameraStream =
                 await navigator.mediaDevices.getUserMedia({
-
                     audio: false,
-
                     video: {
                         facingMode: {
                             ideal: "environment"
                         },
-
                         width: {
                             ideal: 1280
                         },
-
                         height: {
                             ideal: 720
                         }
                     }
-
                 });
 
             cameraVideo.srcObject = cameraStream;
@@ -333,7 +337,7 @@
             await cameraVideo.play();
 
             cameraGuide.textContent =
-                "カメラに物体を映してください";
+                "カメラに物体や植物を映してください";
 
             resizeOverlay();
 
@@ -342,48 +346,40 @@
                 resizeOverlay
             );
 
-            window.addEventListener(
-                "resize",
-                resizeOverlay
-            );
+            window.addEventListener("resize", resizeOverlay);
 
-            // AIモデル読み込み
-            try {
+            // 既存の物体認識モデルを読み込む
+            await loadDetectionModel();
 
-                await loadDetectionModel();
-
-                // カメラを閉じていた場合は検出を開始しない
-                if (!cameraStream || cameraScreen.hidden) {
-                    return;
-                }
-
-                startDetection();
-
-            } catch (error) {
-
-                console.error(
-                    "AIモデル読み込みエラー:",
-                    error
-                );
-
-                updateCameraStatus(
-                    "AIモデルを読み込めませんでした"
-                );
-
-                recognizedTreeName.textContent =
-                    "AIを利用できません";
-
-                recognizedTreeDescription.textContent =
-                    "インターネット接続を確認して、もう一度カメラを開いてください。";
-
+            if (!cameraStream || cameraScreen.hidden) {
+                return;
             }
 
-        } catch (error) {
+            // 植物認識モデルを読み込む
+            // 失敗しても通常の物体認識は続ける
+            try {
+                await loadPlantDetectionModel();
+            } catch (plantError) {
+                console.warn(
+                    "植物認識モデルを読み込めませんでした:",
+                    plantError
+                );
 
-            console.error(
-                "カメラ起動エラー:",
-                error
-            );
+                plantModelReady = false;
+
+                updateCameraStatus(
+                    "通常の物体認識は利用できます。植物AIの読み込みに失敗しました。"
+                );
+            }
+
+            if (!cameraStream || cameraScreen.hidden) {
+                return;
+            }
+
+            startDetection();
+
+        } catch (error) {
+            console.error("カメラ起動エラー:", error);
 
             stopCamera();
 
@@ -391,36 +387,29 @@
                 error.name === "NotAllowedError" ||
                 error.name === "PermissionDeniedError"
             ) {
-
                 showCameraError(
                     "カメラの使用が許可されていません。ブラウザの設定からカメラを許可してください。"
                 );
 
             } else if (error.name === "NotFoundError") {
-
                 showCameraError(
                     "利用できるカメラが見つかりませんでした。"
                 );
 
             } else if (error.name === "NotReadableError") {
-
                 showCameraError(
                     "カメラを使用できません。他のアプリがカメラを使用していないか確認してください。"
                 );
 
             } else {
-
                 showCameraError(
-                    "カメラを起動できませんでした。ブラウザの設定を確認してください。"
+                    "カメラまたはAIモデルを起動できませんでした。インターネット接続を確認してください。"
                 );
-
             }
 
         } finally {
-
             isCameraStarting = false;
             cameraOpenButton.disabled = false;
-
         }
     }
 
@@ -429,7 +418,6 @@
     // =========================
 
     function startDetection() {
-
         if (!detectionModel || !cameraStream) {
             return;
         }
@@ -438,9 +426,14 @@
         isDetectionRunning = false;
 
         lastDetectionTime = 0;
+        lastPlantClassificationTime = 0;
+
+        latestPlantResult = null;
 
         updateCameraStatus(
-            "AIが物体を認識しています"
+            plantModelReady
+                ? "物体と植物を認識しています"
+                : "物体を認識しています（植物AIは未使用）"
         );
 
         detectObjects();
@@ -451,7 +444,6 @@
     // =========================
 
     async function detectObjects() {
-
         if (!isDetecting || !cameraStream) {
             return;
         }
@@ -459,6 +451,7 @@
         detectionFrameId =
             requestAnimationFrame(detectObjects);
 
+        const sessionAtStart = cameraSessionId;
         const now = performance.now();
 
         if (
@@ -472,7 +465,6 @@
         isDetectionRunning = true;
 
         try {
-
             if (
                 !cameraVideo.videoWidth ||
                 cameraVideo.readyState < 2
@@ -480,7 +472,6 @@
                 return;
             }
 
-            // カメラ映像から物体を検出
             const predictions =
                 await detectionModel.detect(
                     cameraVideo,
@@ -488,31 +479,83 @@
                     MINIMUM_CONFIDENCE
                 );
 
-            if (!isDetecting || !cameraStream) {
+            if (
+                sessionAtStart !== cameraSessionId ||
+                !isDetecting ||
+                !cameraStream
+            ) {
                 return;
             }
 
-            // 検出結果を描画
-            drawDetections(predictions);
+            // 植物分類は約1.8秒ごとに実行
+            const currentTime = performance.now();
 
-            // 認識結果を表示
+            if (
+                plantModelReady &&
+                currentTime - lastPlantClassificationTime >=
+                    PLANT_CLASSIFICATION_INTERVAL
+            ) {
+                lastPlantClassificationTime = currentTime;
+                await classifyPlants();
+            }
+
+            if (
+                sessionAtStart !== cameraSessionId ||
+                !isDetecting ||
+                !cameraStream
+            ) {
+                return;
+            }
+
+            drawDetections(predictions);
             updateDetectionInfo(predictions);
 
         } catch (error) {
-
-            console.error(
-                "物体認識エラー:",
-                error
-            );
+            console.error("物体認識エラー:", error);
 
             updateCameraStatus(
                 "物体認識中にエラーが発生しました"
             );
 
         } finally {
+            if (sessionAtStart === cameraSessionId) {
+                isDetectionRunning = false;
+            }
+        }
+    }
 
-            isDetectionRunning = false;
+    // =========================
+    // 植物分類の実行
+    // =========================
 
+    async function classifyPlants() {
+        if (
+            !plantModelReady ||
+            !window.PlantDetector ||
+            !cameraVideo.videoWidth
+        ) {
+            return;
+        }
+
+        const sessionAtStart = cameraSessionId;
+
+        try {
+            const result =
+                await window.PlantDetector.classify(cameraVideo);
+
+            if (
+                sessionAtStart !== cameraSessionId ||
+                !isDetecting ||
+                !cameraStream
+            ) {
+                return;
+            }
+
+            latestPlantResult = result;
+
+        } catch (error) {
+            console.warn("植物分類エラー:", error);
+            latestPlantResult = null;
         }
     }
 
@@ -521,7 +564,6 @@
     // =========================
 
     function drawDetections(predictions) {
-
         const context =
             cameraOverlay.getContext("2d");
 
@@ -540,23 +582,14 @@
             cameraOverlay.height = height;
         }
 
-        context.clearRect(
-            0,
-            0,
-            width,
-            height
-        );
+        context.clearRect(0, 0, width, height);
 
-        context.lineWidth = Math.max(
-            3,
-            width / 400
-        );
-
+        context.lineWidth = Math.max(3, width / 400);
         context.font =
             `${Math.max(18, width / 45)}px sans-serif`;
 
+        // 既存の物体認識結果を描画
         predictions.forEach(prediction => {
-
             const [x, y, boxWidth, boxHeight] =
                 prediction.bbox;
 
@@ -569,7 +602,6 @@
             const label =
                 `${name} ${percentage}%`;
 
-            // 認識枠
             context.strokeStyle = "#00e676";
 
             context.strokeRect(
@@ -579,7 +611,6 @@
                 boxHeight
             );
 
-            // ラベル背景
             const labelWidth =
                 context.measureText(label).width + 16;
 
@@ -598,7 +629,6 @@
                 labelHeight
             );
 
-            // ラベル文字
             context.fillStyle = "#ffffff";
 
             context.fillText(
@@ -606,8 +636,45 @@
                 x + 8,
                 labelY + labelHeight * 0.72
             );
-
         });
+
+        // 植物分類結果を画面下部に表示
+        if (latestPlantResult?.category) {
+            const plantLabel =
+                `植物分類：${latestPlantResult.category} ` +
+                `${Math.round(latestPlantResult.probability * 100)}%`;
+
+            const padding = 12;
+            const labelHeight = Math.max(34, width / 28);
+
+            const labelWidth = Math.min(
+                context.measureText(plantLabel).width +
+                    padding * 2,
+                width - 24
+            );
+
+            const labelX = 12;
+            const labelY =
+                Math.max(8, height - labelHeight - 14);
+
+            context.fillStyle =
+                "rgba(21, 101, 192, 0.92)";
+
+            context.fillRect(
+                labelX,
+                labelY,
+                labelWidth,
+                labelHeight
+            );
+
+            context.fillStyle = "#ffffff";
+
+            context.fillText(
+                plantLabel,
+                labelX + padding,
+                labelY + labelHeight * 0.7
+            );
+        }
     }
 
     // =========================
@@ -615,42 +682,78 @@
     // =========================
 
     function updateDetectionInfo(predictions) {
+        const bestPrediction = predictions.length
+            ? predictions.reduce((best, current) =>
+                current.score > best.score
+                    ? current
+                    : best
+            )
+            : null;
 
-        if (!predictions.length) {
+        const plantResult = latestPlantResult;
 
+        // 植物が分類された場合
+        if (plantResult?.category) {
             recognizedTreeName.textContent =
-                "物体を認識していません";
+                `植物：${plantResult.category}`;
+
+            const plantPercent =
+                Math.round(plantResult.probability * 100);
+
+            const plantSource = plantResult.label
+                ? `AI判定ラベル：${plantResult.label}`
+                : "画像全体から植物の種類を推定しています";
+
+            const objectText = bestPrediction
+                ? `同時に認識：${getJapaneseName(bestPrediction.class)} ` +
+                  `（${Math.round(bestPrediction.score * 100)}%）`
+                : "一般物体は検出されていません";
 
             recognizedTreeDescription.textContent =
-                "カメラに物体を映してください。";
+                `植物分類の目安：約${plantPercent}% / ` +
+                `${plantSource} / ${objectText}`;
+
+            updateCameraStatus(
+                `植物候補「${plantResult.category}」を分類しています`
+            );
 
             return;
         }
 
-        // 最も認識精度の高い物体
-        const bestPrediction =
-            predictions.reduce((best, current) => {
+        // 通常の物体が認識された場合
+        if (bestPrediction) {
+            const name =
+                getJapaneseName(bestPrediction.class);
 
-                return current.score > best.score
-                    ? current
-                    : best;
+            const percentage =
+                Math.round(bestPrediction.score * 100);
 
-            });
+            recognizedTreeName.textContent = name;
 
-        const name =
-            getJapaneseName(bestPrediction.class);
+            recognizedTreeDescription.textContent =
+                `物体認識の精度：約${percentage}%` +
+                (plantModelReady
+                    ? " / 植物の種類はまだ判定できていません"
+                    : " / 植物AIは利用できていません");
 
-        const percentage =
-            Math.round(bestPrediction.score * 100);
+            updateCameraStatus(
+                `${predictions.length}個の物体を検出しています`
+            );
 
+            return;
+        }
+
+        // 何も認識されていない場合
         recognizedTreeName.textContent =
-            name;
+            "物体を認識していません";
 
         recognizedTreeDescription.textContent =
-            `認識精度：約${percentage}%`;
+            plantModelReady
+                ? "木・花・草などをカメラに映してください。植物分類は画像全体から推定します。"
+                : "カメラに物体を映してください。";
 
         updateCameraStatus(
-            `${predictions.length}個の物体を検出しています`
+            "カメラ映像を解析しています"
         );
     }
 
@@ -659,7 +762,6 @@
     // =========================
 
     function getJapaneseName(className) {
-
         return objectNames[className] || className;
     }
 
@@ -668,7 +770,6 @@
     // =========================
 
     function updateCameraStatus(message) {
-
         if (cameraStatus) {
             cameraStatus.textContent = message;
         }
@@ -679,31 +780,26 @@
     // =========================
 
     function closeCamera() {
-
         stopCamera();
 
         cameraScreen.hidden = true;
 
         cameraGuide.textContent =
-            "カメラに物体を映してください";
-
+            "カメラに物体や植物を映してください";
     }
 
     function stopCamera() {
+        // 非同期処理中の古い認識結果を無効化
+        cameraSessionId++;
 
         isDetecting = false;
 
         if (detectionFrameId !== null) {
-
-            cancelAnimationFrame(
-                detectionFrameId
-            );
-
+            cancelAnimationFrame(detectionFrameId);
             detectionFrameId = null;
         }
 
         if (cameraStream) {
-
             cameraStream.getTracks().forEach(track => {
                 track.stop();
             });
@@ -712,7 +808,6 @@
         }
 
         if (cameraVideo) {
-
             cameraVideo.pause();
             cameraVideo.srcObject = null;
 
@@ -728,7 +823,6 @@
         );
 
         if (cameraOverlay) {
-
             const context =
                 cameraOverlay.getContext("2d");
 
@@ -740,6 +834,7 @@
             );
         }
 
+        latestPlantResult = null;
         isDetectionRunning = false;
 
         updateCameraStatus(
@@ -752,7 +847,6 @@
     // =========================
 
     function resizeOverlay() {
-
         if (!cameraVideo || !cameraOverlay) {
             return;
         }
@@ -783,9 +877,7 @@
     // =========================
 
     function showCameraError(message) {
-
         cameraScreen.hidden = false;
-
         cameraGuide.textContent = message;
         cameraInfo.hidden = false;
 
@@ -805,16 +897,12 @@
     // =========================
 
     if (document.readyState === "loading") {
-
         document.addEventListener(
             "DOMContentLoaded",
             initializeCamera
         );
-
     } else {
-
         initializeCamera();
-
     }
 
 })();
