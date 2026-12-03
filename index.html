@@ -1,4 +1,4 @@
-
+```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -13,7 +13,7 @@
 
   <meta
     name="description"
-    content="麗澤大学の木の位置を確認できるキャンパスマップ"
+    content="麗澤大学のキャンパスマップとAI物体認識アプリ"
   >
 
   <meta name="theme-color" content="#6a00d4">
@@ -97,7 +97,7 @@
       type="button"
       aria-pressed="false"
     >
-      カメラ
+      AIカメラ
     </button>
 
   </nav>
@@ -118,11 +118,11 @@
 
 
   <!-- =========================
-       カメラ・樹木認識画面
+       AI物体認識カメラ画面
   ========================== -->
   <section
     id="cameraScreen"
-    aria-label="樹木認識カメラ"
+    aria-label="AI物体認識カメラ"
     hidden
   >
 
@@ -137,7 +137,7 @@
         ← 地図に戻る
       </button>
 
-      <h2>木の認識カメラ</h2>
+      <h2>AI物体認識カメラ</h2>
 
     </header>
 
@@ -152,7 +152,7 @@
         muted
       ></video>
 
-      <!-- 認識結果の枠を描画する場所 -->
+      <!-- AI認識枠を描画する場所 -->
       <canvas
         id="cameraOverlay"
         aria-hidden="true"
@@ -160,13 +160,22 @@
 
       <!-- カメラへの案内 -->
       <div id="cameraGuide">
-        木にカメラを向けてください
+        カメラに物体を映してください
       </div>
 
     </div>
 
 
-    <!-- 認識した木の情報 -->
+    <!-- AIの状態 -->
+    <div
+      id="cameraStatus"
+      aria-live="polite"
+    >
+      AIモデルを準備しています...
+    </div>
+
+
+    <!-- 認識結果 -->
     <div
       id="cameraInfo"
       aria-live="polite"
@@ -174,11 +183,11 @@
     >
 
       <strong id="recognizedTreeName">
-        木を認識していません
+        まだ物体を認識していません
       </strong>
 
       <p id="recognizedTreeDescription">
-        木をカメラに映してください。
+        木、花、建物、人、動物などをカメラに映してください。
       </p>
 
     </div>
@@ -248,7 +257,7 @@
   <!-- 地図・GPS・コンパス・PWA -->
   <script src="./app.js"></script>
 
-  <!-- カメラ・樹木認識 -->
+  <!-- AI物体認識カメラ -->
   <script src="./camera.js"></script>
 
 
@@ -288,3 +297,4 @@
 
 </body>
 </html>
+```
