@@ -1,4 +1,4 @@
-```html
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -13,7 +13,7 @@
 
   <meta
     name="description"
-    content="麗澤大学のキャンパスマップとAI物体認識アプリ"
+    content="麗澤大学のキャンパスマップとAI・3D ARアプリ"
   >
 
   <meta name="theme-color" content="#6a00d4">
@@ -41,6 +41,16 @@
 
   <!-- アプリのCSS -->
   <link rel="stylesheet" href="./style.css">
+
+  <!-- Three.js 読み込み設定 -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 
 <body>
@@ -100,6 +110,15 @@
       AIカメラ
     </button>
 
+    <button
+      id="arOpenButton"
+      class="map-mode-button"
+      type="button"
+      aria-pressed="false"
+    >
+      3D AR
+    </button>
+
   </nav>
 
 
@@ -126,7 +145,6 @@
     hidden
   >
 
-    <!-- カメラ画面ヘッダー -->
     <header class="camera-header">
 
       <button
@@ -152,13 +170,11 @@
         muted
       ></video>
 
-      <!-- AI認識枠を描画する場所 -->
       <canvas
         id="cameraOverlay"
         aria-hidden="true"
       ></canvas>
 
-      <!-- カメラへの案内 -->
       <div id="cameraGuide">
         カメラに物体を映してください
       </div>
@@ -189,6 +205,65 @@
       <p id="recognizedTreeDescription">
         木、花、建物、人、動物などをカメラに映してください。
       </p>
+
+    </div>
+
+  </section>
+
+
+  <!-- =========================
+       3D AR画面
+  ========================== -->
+  <section
+    id="arScreen"
+    aria-label="3D AR画面"
+    hidden
+  >
+
+    <!-- AR画面ヘッダー -->
+    <header class="camera-header">
+
+      <button
+        id="arCloseButton"
+        type="button"
+      >
+        ← 地図に戻る
+      </button>
+
+      <h2>3D AR</h2>
+
+    </header>
+
+
+    <!-- AR表示エリア -->
+    <div id="arView"></div>
+
+
+    <!-- ARの状態 -->
+    <div
+      id="arStatus"
+      aria-live="polite"
+    >
+      ARを起動してください
+    </div>
+
+
+    <!-- AR操作ボタン -->
+    <div id="arControls">
+
+      <button
+        id="arStartButton"
+        type="button"
+      >
+        ARを起動
+      </button>
+
+      <button
+        id="arResetButton"
+        type="button"
+      >
+        キューブをリセット
+      </button>
 
     </div>
 
@@ -260,6 +335,9 @@
   <!-- AI物体認識カメラ -->
   <script src="./camera.js"></script>
 
+  <!-- 3D AR -->
+  <script type="module" src="./ar.js"></script>
+
 
   <!-- =========================
        Service Worker
@@ -297,4 +375,3 @@
 
 </body>
 </html>
-```
