@@ -21,12 +21,15 @@ const mapContainer = document.getElementById("mapContainer");
 const cameraScreen = document.getElementById("cameraScreen");
 
 // =====================================
-// iPhone判定
+// 端末判定
 // =====================================
 
 const isIOS =
     /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    (navigator.platform === "MacIntel" &&
+     navigator.maxTouchPoints > 1);
+
+const isAndroid = /Android/i.test(navigator.userAgent);
 
 // =====================================
 // Three.js基本設定
@@ -43,11 +46,12 @@ const camera = new THREE.PerspectiveCamera(
 
 const renderer = new THREE.WebGLRenderer({
     alpha: true,
-    antialias: true
+    antialias: true,
+    powerPreference: "high-performance"
 });
 
 renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio, 2)
+    Math.min(window.devicePixelRatio || 1, 2)
 );
 
 renderer.setSize(
@@ -57,6 +61,9 @@ renderer.setSize(
 
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType("local-floor");
+
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
 renderer.setClearColor(0x000000, 0);
 
 arView.appendChild(renderer.domElement);
@@ -65,13 +72,13 @@ arView.appendChild(renderer.domElement);
 // ライト
 // =====================================
 
-scene.add(
-    new THREE.HemisphereLight(
-        0xffffff,
-        0x777777,
-        2
-    )
+const hemisphereLight = new THREE.HemisphereLight(
+    0xffffff,
+    0x777777,
+    2
 );
+
+scene.add(hemisphereLight);
 
 const directionalLight = new THREE.DirectionalLight(
     0xffffff,
@@ -82,11 +89,13 @@ directionalLight.position.set(2, 5, 3);
 scene.add(directionalLight);
 
 // =====================================
-// GLBモデル読み込み
+// GLBモデル
 // =====================================
 
 const modelRoot = new THREE.Group();
+
 modelRoot.visible = false;
+
 scene.add(modelRoot);
 
 let modelLoaded = false;
@@ -97,10 +106,11 @@ loader.load(
     "./models/cube.glb",
 
     (gltf) => {
+
         const model = gltf.scene;
 
-        // モデルの大きさと中心を取得
         const box = new THREE.Box3().setFromObject(model);
+
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
 
@@ -114,11 +124,13 @@ loader.load(
         );
 
         if (maxDimension > 0) {
+
+            // 最大サイズを約20cmにする
             const scale = 0.2 / maxDimension;
 
             model.scale.setScalar(scale);
 
-            // 底面を原点に合わせる
+            // モデルの底面を原点に合わせる
             model.position.set(
                 -center.x * scale,
                 -box.min.y * scale,
@@ -139,10 +151,11 @@ loader.load(
     undefined,
 
     (error) => {
+
         console.error("GLB読み込みエラー:", error);
 
         arStatus.textContent =
-            "3Dモデルを読み込めません。models/cube.glbを確認してください。";
+            "cube.glbを読み込めません。ファイルの場所を確認してください。";
     }
 );
 
@@ -160,7 +173,8 @@ reticleGeometry.rotateX(-Math.PI / 2);
 
 const reticleMaterial = new THREE.MeshBasicMaterial({
     color: 0x00ff88,
-    side: THREE.DoubleSide
+    side: THREE.DoubleSide,
+    depthTest: false
 });
 
 const reticle = new THREE.Mesh(
@@ -171,21 +185,52 @@ const reticle = new THREE.Mesh(
 reticle.matrixAutoUpdate = false;
 reticle.visible = false;
 
+reticle.renderOrder = 2;
+
 scene.add(reticle);
+
+// =====================================
+// AR関連変数
+// =====================================
+
+let currentSession = null;
+
+let hitTestSource = null;
+let hitTestRequested = false;
+
+let viewerSpace = null;
+
+let arSupported = false;
 
 // =====================================
 // ARコントローラー
 // =====================================
 
 const controller = renderer.xr.getController(0);
+
 scene.add(controller);
 
 controller.addEventListener("select", () => {
 
-    if (!reticle.visible || !modelLoaded) {
+    if (!currentSession) return;
+
+    if (!reticle.visible) {
+
+        arStatus.textContent =
+            "床や机を認識してからタップしてください。";
+
         return;
     }
 
+    if (!modelLoaded) {
+
+        arStatus.textContent =
+            "3Dモデルを読み込んでいます。";
+
+        return;
+    }
+
+    // 検出した位置にモデルを配置
     modelRoot.position.setFromMatrixPosition(
         reticle.matrix
     );
@@ -197,17 +242,10 @@ controller.addEventListener("select", () => {
     modelRoot.visible = true;
 
     arStatus.textContent =
-        "3Dモデルを配置しました！";
+        "キューブを配置しました！";
 
+    console.log("3Dモデル配置成功");
 });
-
-// =====================================
-// AR関連変数
-// =====================================
-
-let currentSession = null;
-let hitTestSource = null;
-let hitTestRequested = false;
 
 // =====================================
 // AR画面を開く
@@ -217,6 +255,7 @@ arOpenButton.addEventListener("click", () => {
 
     mapContainer.hidden = true;
     cameraScreen.hidden = true;
+
     arScreen.hidden = false;
 
     arOpenButton.classList.add("active");
@@ -227,16 +266,24 @@ arOpenButton.addEventListener("click", () => {
     );
 
     if (isIOS) {
+
         arStatus.textContent =
-            "iPhone用ARを起動できます。";
-        arStartButton.textContent = "iPhone ARを起動";
+            "iPhone用AR Quick Lookを起動できます。";
+
+        arStartButton.textContent =
+            "iPhone ARを起動";
+
         arResetButton.hidden = true;
+
     } else {
-        arStatus.textContent =
-            modelLoaded
-                ? "ARを起動してください。"
-                : "3Dモデルを読み込んでいます...";
-        arStartButton.textContent = "ARを起動";
+
+        arStatus.textContent = modelLoaded
+            ? "ARを起動してください。"
+            : "3Dモデルを読み込んでいます...";
+
+        arStartButton.textContent =
+            "ARを起動";
+
         arResetButton.hidden = false;
     }
 
@@ -251,7 +298,7 @@ function startIOSAR() {
 
     const anchor = document.createElement("a");
 
-    anchor.setAttribute("rel", "ar");
+    anchor.rel = "ar";
 
     anchor.href = new URL(
         "./models/cube.usdz",
@@ -261,7 +308,7 @@ function startIOSAR() {
     const image = document.createElement("img");
 
     image.src = "./icons/icon-192.png";
-    image.alt = "ARでモデルを表示";
+    image.alt = "ARモデル";
 
     anchor.appendChild(image);
 
@@ -273,25 +320,32 @@ function startIOSAR() {
     arStatus.textContent =
         "Apple AR Quick Lookを起動しています...";
 
-    // ユーザーのタップ操作から直接起動
     anchor.click();
 
     setTimeout(() => {
         anchor.remove();
-    }, 2000);
+    }, 3000);
 }
 
 // =====================================
-// AR画面を閉じる
+// ARセッション終了
 // =====================================
 
 async function closeAR() {
 
     if (currentSession) {
-        await currentSession.end();
+
+        const session = currentSession;
+
+        try {
+            await session.end();
+        } catch (error) {
+            console.warn("AR終了処理:", error);
+        }
     }
 
     arScreen.hidden = true;
+
     mapContainer.hidden = false;
 
     arOpenButton.classList.remove("active");
@@ -306,6 +360,10 @@ async function closeAR() {
 
     arStatus.textContent =
         "ARを終了しました。";
+
+    arStartButton.disabled = false;
+
+    resizeRenderer();
 }
 
 arCloseButton.addEventListener("click", closeAR);
@@ -316,35 +374,45 @@ arCloseButton.addEventListener("click", closeAR);
 
 arStartButton.addEventListener("click", async () => {
 
-    // iPhoneはApple AR Quick Lookを使用
+    // iPhone
     if (isIOS) {
+
         startIOSAR();
+
         return;
     }
 
-    // AndroidなどはWebXRを使用
+    // WebXR対応確認
     if (!navigator.xr) {
+
         arStatus.textContent =
-            "このブラウザはWebXRに対応していません。";
+            "このブラウザはWebXRに対応していません。AndroidのChromeなどで確認してください。";
+
         return;
     }
 
+    // HTTPS確認
     if (!window.isSecureContext) {
+
         arStatus.textContent =
-            "HTTPS接続が必要です。";
+            "ARにはHTTPS接続が必要です。";
+
         return;
     }
 
+    // モデル確認
     if (!modelLoaded) {
+
         arStatus.textContent =
             "3Dモデルを読み込んでいます。少し待ってください。";
+
         return;
     }
 
     arStartButton.disabled = true;
 
     arStatus.textContent =
-        "ARを起動しています...";
+        "ARの対応状況を確認しています...";
 
     try {
 
@@ -354,18 +422,28 @@ arStartButton.addEventListener("click", async () => {
             );
 
         if (!supported) {
-            throw new Error("WebXR AR非対応端末です。");
+
+            throw new Error(
+                "この端末はimmersive-arに対応していません。"
+            );
         }
+
+        arStatus.textContent =
+            "カメラを起動しています...";
 
         const session =
             await navigator.xr.requestSession(
                 "immersive-ar",
                 {
-                    requiredFeatures: ["hit-test"],
+                    requiredFeatures: [
+                        "hit-test"
+                    ],
+
                     optionalFeatures: [
                         "local-floor",
                         "dom-overlay"
                     ],
+
                     domOverlay: {
                         root: arScreen
                     }
@@ -378,18 +456,22 @@ arStartButton.addEventListener("click", async () => {
 
         hitTestSource = null;
         hitTestRequested = false;
+        viewerSpace = null;
 
         modelRoot.visible = false;
         reticle.visible = false;
 
         arStatus.textContent =
-            "床や机にカメラを向けてください。緑のマークが出たらタップ！";
+            "床や机にカメラを向けてください。緑色のマークが出たら画面をタップ！";
 
+        // AR終了イベント
         session.addEventListener("end", () => {
 
             currentSession = null;
+
             hitTestSource = null;
             hitTestRequested = false;
+            viewerSpace = null;
 
             reticle.visible = false;
             modelRoot.visible = false;
@@ -401,12 +483,15 @@ arStartButton.addEventListener("click", async () => {
 
         });
 
+        // AR開始
+        console.log("WebXR AR開始成功");
+
     } catch (error) {
 
         console.error("AR起動エラー:", error);
 
         arStatus.textContent =
-            "ARを起動できませんでした。端末の対応状況やカメラの許可を確認してください。";
+            error.message || "ARを起動できませんでした。";
 
         arStartButton.disabled = false;
     }
@@ -421,7 +506,7 @@ arResetButton.addEventListener("click", () => {
     modelRoot.visible = false;
 
     arStatus.textContent =
-        "モデルをリセットしました。";
+        "キューブをリセットしました。";
 
 });
 
@@ -433,6 +518,7 @@ renderer.setAnimationLoop((time, frame) => {
 
     if (frame && currentSession) {
 
+        // Hit Testの初期化
         if (!hitTestRequested) {
 
             hitTestRequested = true;
@@ -440,37 +526,49 @@ renderer.setAnimationLoop((time, frame) => {
             const session = currentSession;
 
             session.requestReferenceSpace("viewer")
-                .then((viewerSpace) => {
+
+                .then((space) => {
+
+                    viewerSpace = space;
 
                     return session.requestHitTestSource({
                         space: viewerSpace
                     });
 
                 })
+
                 .then((source) => {
 
                     if (currentSession === session) {
-                        hitTestSource = source;
-                    }
 
+                        hitTestSource = source;
+                    } else {
+
+                        source.cancel();
+                    }
                 })
+
                 .catch((error) => {
 
                     console.error(
-                        "平面検出エラー:",
+                        "Hit Test初期化エラー:",
                         error
                     );
 
-                    arStatus.textContent =
-                        "平面検出に失敗しました。";
+                    hitTestRequested = false;
 
+                    arStatus.textContent =
+                        "平面検出の準備に失敗しました。";
                 });
         }
 
+        // 平面検出結果
         if (hitTestSource) {
 
             const results =
-                frame.getHitTestResults(hitTestSource);
+                frame.getHitTestResults(
+                    hitTestSource
+                );
 
             if (results.length > 0) {
 
@@ -487,13 +585,11 @@ renderer.setAnimationLoop((time, frame) => {
                     reticle.matrix.fromArray(
                         pose.transform.matrix
                     );
-
                 }
 
             } else {
 
                 reticle.visible = false;
-
             }
         }
     }
@@ -510,17 +606,21 @@ function resizeRenderer() {
     const width = arView.clientWidth;
     const height = arView.clientHeight;
 
-    if (width === 0 || height === 0) {
+    if (width <= 0 || height <= 0) {
         return;
     }
 
     camera.aspect = width / height;
+
     camera.updateProjectionMatrix();
 
     renderer.setSize(width, height);
 }
 
-window.addEventListener("resize", resizeRenderer);
+window.addEventListener(
+    "resize",
+    resizeRenderer
+);
 
 // =====================================
 // 初期状態
@@ -530,3 +630,5 @@ arStartButton.disabled = false;
 
 arStatus.textContent =
     "3Dモデルを読み込んでいます...";
+
+console.log("REITAKUMAPS AR初期化完了");

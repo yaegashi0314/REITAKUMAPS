@@ -821,3 +821,33 @@ button {
     padding-top: env(safe-area-inset-top, 0px);
   }
 }
+
+/* ==============================
+   WebXR AR表示の調整
+============================== */
+
+#arView {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  isolation: isolate;
+}
+
+#arView canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* AR起動中は画面操作を優先 */
+#arScreen {
+  overscroll-behavior: none;
+}
+
+#arControls button {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
